@@ -5,7 +5,7 @@
 - the **Greptile MCP server**, for reading and resolving review results, and for searching your organization's knowledge base and coding patterns
 - the **Greptile CLI**, for dispatching a review of your working branch before a pull request exists
 
-They are two ends of one pipeline. The CLI dispatches reviews; the MCP server reads them back — both the ones the CLI dispatched (`source: "headless"`) and the ones Greptile ran on your pull requests (`source: "pr"`).
+The CLI dispatches reviews. The MCP server reads back CLI and pull request reviews.
 
 ## Setup
 
@@ -28,37 +28,62 @@ In Codex, these are the `review` and `login` skills.
 
 ## Tools
 
+See the [MCP Tools Reference](https://www.greptile.com/docs/mcp/tools) for parameters and examples.
+
 ### Account and repositories
-- `get_me` - Identify your account and available organizations
-- `list_repositories` - Discover accessible repositories and identifiers for the other tools
+
+- `get_me` - Identify your account and organizations
+- `list_repositories` - List connected repositories
+- `get_repository` - Get a repository by ID
+- `list_namespaces` - List organization, team, and repository namespaces
 
 ### Pull requests
-- `list_merge_requests` / `list_pull_requests` - List PRs, filtered by repository, branch, author, or state
-- `get_merge_request` - Detailed PR info, including stored addressed flags and commits since the latest review comment
-- `list_merge_request_comments` - All comments on a PR, with Greptile comments identified by `isGreptileComment`
 
-### Code reviews
-- `list_code_reviews` - List code reviews, filtered by repository or status
-- `get_code_review` - Full review body, status, summary citations, and review metadata
-- `trigger_code_review` - Start a Greptile review on a pull request (GitHub and GitLab)
-- `search_greptile_comments` - Search Greptile's review comments across every review, on pull requests and on headless CLI runs alike
+- `list_merge_requests` - List merge requests
+- `list_pull_requests` - List pull requests
+- `get_merge_request` - Get a pull request and its reviews
+- `list_merge_request_comments` - List comments on a pull request
+
+### Code reviews and findings
+
+- `list_code_reviews` - List reviews
+- `get_code_review` - Get a review and its findings
+- `create_code_review` - Start a review
+- `list_findings` - List review findings
+- `search_greptile_comments` - Search review comment text
+
+### Custom rules
+
+- `list_custom_rules` - List custom rules
+- `get_custom_rule` - Get a custom rule
+- `create_custom_rule` - Create a custom rule
+- `update_custom_rule` - Update a custom rule
+- `delete_custom_rule` - Delete a custom rule
+
+### Review settings
+
+- `get_review_settings` - Get effective review settings
+- `update_review_settings` - Update review settings
+
+### Organization
+
+- `list_members` - List organization members
+- `list_invitations` - List pending invitations
+- `create_invitation` - Invite a member
+- `delete_invitation` - Delete pending invitations
 
 ### Knowledge base
-- `list_knowledge_bases` - Repositories your organization has knowledge base data for
-- `list_knowledge_base_documents` - Document paths in a repository's published knowledge base
-- `get_knowledge_base_document` - Markdown body of a single knowledge base document
-- `search_knowledge_base` - Substring search across one repository's knowledge base
 
-### Custom context
-- `list_custom_context` - Your organization's coding patterns and rules
-- `get_custom_context` - Details for one entry and linked comment references
-- `search_custom_context` - Search entries by content
-- `create_custom_context` - Create a new entry, either a custom instruction (the default) or a pattern
+- `list_knowledge_bases` - List repositories with knowledge base data
+- `list_knowledge_base_documents` - List knowledge base document paths
+- `get_knowledge_base_document` - Get a knowledge base document
+- `search_knowledge_base` - Search a knowledge base
 
 ### Analytics
-- `get_analytics_overview` - Summary metrics and period changes, chart series, and repository, contributor, and pull request rankings
-- `list_analytics_findings` - Findings with severity and security totals and trends, filterable by team, repository, author, severity, or status
-- `list_analytics_filter_options` - The teams, repositories, and authors available to you as analytics filters
+
+- `list_analytics_filter_options` - List available analytics filters
+- `get_analytics_overview` - Get review analytics
+- `list_analytics_findings` - List analytics findings
 
 ## Example usage
 
