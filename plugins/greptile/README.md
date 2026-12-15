@@ -2,10 +2,8 @@
 
 [Greptile](https://greptile.com) is an AI code review agent for GitHub and GitLab that automatically reviews pull requests. This plugin gives Claude Code, Codex, and Devin two ways to work with it:
 
-- the **Greptile MCP server**, for reading and resolving review results, and for searching your organization's knowledge base and coding patterns
-- the **Greptile CLI**, for dispatching a review of your working branch before a pull request exists
-
-The CLI dispatches reviews. The MCP server reads back CLI and pull request reviews.
+- the **Greptile MCP server**, for reading PR and CLI reviews, managing review rules, and searching your organization's knowledge base
+- the **Greptile CLI**, for reviewing your current branch before you open a pull request
 
 ## Setup
 
@@ -32,58 +30,57 @@ See the [MCP Tools Reference](https://www.greptile.com/docs/mcp/tools) for param
 
 ### Account and repositories
 
-- `get_me` - Identify your account and organizations
-- `list_repositories` - List connected repositories
-- `get_repository` - Get a repository by ID
-- `list_namespaces` - List organization, team, and repository namespaces
+- `get_me` - Check which account you're using and which organizations you can access
+- `list_repositories` - Find repository and namespace IDs by repository name
+- `get_repository` - Look up a repository's name, hosting provider, and remote URL by ID
+- `list_namespaces` - Look up namespace IDs for organizations, teams, and repositories
 
 ### Pull requests
 
-- `list_merge_requests` - List merge requests
-- `list_pull_requests` - List pull requests
-- `get_merge_request` - Get a pull request and its reviews
-- `list_merge_request_comments` - List comments on a pull request
+- `list_merge_requests` / `list_pull_requests` - Find PRs by repository, source branch, author, or state
+- `get_merge_request` - See a PR's comments and up to 10 recent reviews
+- `list_merge_request_comments` - Find unaddressed Greptile comments on a PR or filter comments by date
 
 ### Code reviews and findings
 
-- `list_code_reviews` - List reviews
-- `get_code_review` - Get a review and its findings
-- `create_code_review` - Start a review
-- `list_findings` - List review findings
-- `search_greptile_comments` - Search review comment text
+- `list_code_reviews` - Find review IDs and statuses for a repository or PR
+- `get_code_review` - Check a review's status or read its summary, findings, and citations
+- `create_code_review` - Review a diff, a commit range, or a PR. Set `post: true` to publish the review on the PR.
+- `list_findings` - Find issues by review, PR, or custom rule
+- `search_greptile_comments` - Search comment text across your organization's PR and CLI reviews
 
 ### Custom rules
 
-- `list_custom_rules` - List custom rules
-- `get_custom_rule` - Get a custom rule
-- `create_custom_rule` - Create a custom rule
-- `update_custom_rule` - Update a custom rule
-- `delete_custom_rule` - Delete a custom rule
+- `list_custom_rules` - Search rules by text, status, or namespace
+- `get_custom_rule` - Read a rule and the evidence behind it
+- `create_custom_rule` - Add a review instruction for your organization, a team, or a repository
+- `update_custom_rule` - Edit a rule, change where it applies, or turn it on or off
+- `delete_custom_rule` - Permanently delete a rule, including its child rules if it's a pattern
 
 ### Review settings
 
-- `get_review_settings` - Get effective review settings
-- `update_review_settings` - Update review settings
+- `get_review_settings` - Check organization or repository settings, including inherited values
+- `update_review_settings` - Change organization settings or turn reviews on or off for a repository
 
 ### Organization
 
-- `list_members` - List organization members
-- `list_invitations` - List pending invitations
-- `create_invitation` - Invite a member
-- `delete_invitation` - Delete pending invitations
+- `list_members` - Find members by email or role
+- `list_invitations` - Check for pending invitations by email or role
+- `create_invitation` - Email an invitation to join the organization and any teams you specify
+- `delete_invitation` - Revoke all pending invitations for an email address with one invitation ID
 
 ### Knowledge base
 
-- `list_knowledge_bases` - List repositories with knowledge base data
-- `list_knowledge_base_documents` - List knowledge base document paths
-- `get_knowledge_base_document` - Get a knowledge base document
-- `search_knowledge_base` - Search a knowledge base
+- `list_knowledge_bases` - Find repositories with published documentation and their namespace IDs
+- `list_knowledge_base_documents` - Browse document paths in a repository's knowledge base
+- `get_knowledge_base_document` - Read a Markdown document by path
+- `search_knowledge_base` - Search a repository's docs for a term and see snippets with line numbers
 
 ### Analytics
 
-- `list_analytics_filter_options` - List available analytics filters
-- `get_analytics_overview` - Get review analytics
-- `list_analytics_findings` - List analytics findings
+- `list_analytics_filter_options` - Look up exact team names, repository names, and author logins for filters
+- `get_analytics_overview` - Compare review metrics with the previous period and see repository rankings
+- `list_analytics_findings` - Filter findings across reviews by severity, date, or whether they're addressed
 
 ## Example usage
 
