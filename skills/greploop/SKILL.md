@@ -104,13 +104,13 @@ sleep 5
 **GitHub** — check if Greptile is already running before posting a new trigger comment:
 
 ```bash
-GREPTILE_STATE=$(gh pr checks <PR_NUMBER> --json name,state | jq -r '.[] | select(.name | test("greptile"; "i")) | .state')
+GREPTILE_STATE=$(gh pr checks <PR_NUMBER> --json name,state | jq -r '.[] | select(.name == "Greptile Review") | .state')
 ```
 
-If Greptile is **not** already running (`PENDING` or `IN_PROGRESS`), request a fresh review (with `--no-commit`/`--fix-only`, only if no Greptile review exists yet for the current HEAD -- otherwise use the existing one):
+If this commit has no Greptile review yet, running or finished, request one. Otherwise use the one that is there:
 
 ```bash
-if [ "$GREPTILE_STATE" != "PENDING" ] && [ "$GREPTILE_STATE" != "IN_PROGRESS" ]; then
+if [ -z "$GREPTILE_STATE" ]; then
   gh pr comment <PR_NUMBER> --body "@greptile review"
 fi
 ```
@@ -173,7 +173,7 @@ if [ "$GREPTILE_RUNNING" = "0" ]; then
 fi
 ```
 
-**Perforce** — Perforce does not have native check runs. If Greptile is integrated via a webhook triggered on `p4 shelve`, wait for it to process. Check your Greptile installation's webhook endpoint or dashboard for the review status. Poll by re-fetching the Greptile review comment on the CL until a score appears.
+**Perforce** — Perforce does not have native check runs. If Greptile is integrated via a webhook triggered on `p4 shelve`, wait for it to process. Check your Greptile installation's webhook endpoint or dashboard for the review status. Poll by re-fetching the Greptile review comment on the CL until a score appears. With `--no-commit`/`--fix-only`, don't wait: if the CL has no Greptile review yet, stop and say so.
 
 Then poll for the Greptile pipeline job to complete (see [GitLab API reference](references/gitlab-api.md)):
 
