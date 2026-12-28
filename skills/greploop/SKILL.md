@@ -76,7 +76,7 @@ Key field differences:
 
 ### 2. Loop
 
-Repeat the following cycle. **Max 5 iterations** to avoid runaway loops.
+Repeat the following cycle. **Max 3 iterations** unless the user asks for more, because each one uses a Greptile review.
 
 With `--no-commit`/`--fix-only`, run the cycle exactly once: skip the push/re-shelve substep in **A**, skip **E** (resolving remote threads -- the fix isn't published yet), and skip **F** entirely instead of looping back to it.
 
@@ -101,59 +101,41 @@ Wait for checks to start after push/shelve:
 sleep 5
 ```
 
-**GitHub** — check if Greptile is already running before posting a new trigger comment:
-
-```bash
-GREPTILE_STATE=$(gh pr checks <PR_NUMBER> --json name,state | jq -r '.[] | select(.name == "Greptile Review") | .state')
-```
-
-If this commit has no Greptile review yet, running or finished, request one. Otherwise use the one that is there:
-
-```bash
-if [ -z "$GREPTILE_STATE" ]; then
-  gh pr comment <PR_NUMBER> --body "@greptile review"
-fi
-```
-
-Then poll for the Greptile check run to complete:
+**GitHub** — wait for Greptile to review this commit, and ask for a review only if none starts on its own. Reviews usually take 3 to 5 minutes, so run this in the background or with a 10-minute timeout:
 
 ```bash
 HEAD_SHA=$(gh pr view <PR_NUMBER> --json headRefOid -q .headRefOid)
-ATTEMPTS=0
-MAX_ATTEMPTS=60
-POLL_INTERVAL_SECONDS=10
 
-while true; do
+review_state() {
+  # Greptile's security and TREX checks are separate and can finish later, so match the review check by name.
+  STATE=$(gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs?check_name=Greptile%20Review" --jq \
+    '[.check_runs[].status] | if length == 0 then "none" elif all(. == "completed") then "finished" else "running" end') || STATE=unknown
+  # Some repos turn that check off. There, the review is finished once Greptile's summary names this commit.
+  if [ "$STATE" = "none" ] && gh api --paginate "repos/{owner}/{repo}/issues/<PR_NUMBER>/comments?per_page=100" \
+    --jq '.[] | select(.user.type == "Bot" and (.user.login | startswith("greptile"))) | .body' | grep -q "/commit/$HEAD_SHA"; then
+    sleep 15 # inline comments land just after the summary
+    STATE=finished
+  fi
+  echo "$STATE"
+}
+
+ASKED=no
+ATTEMPTS=0
+while :; do
+  STATE=$(review_state)
+  [ "$STATE" = "finished" ] && break
   ATTEMPTS=$((ATTEMPTS + 1))
-  if [ "$ATTEMPTS" -gt "$MAX_ATTEMPTS" ]; then
-    echo "Timed out waiting for the Greptile check run after approximately 10 minutes." >&2
+  if [ "$ATTEMPTS" -gt 50 ]; then
+    echo "Timed out waiting for Greptile after about 9 minutes." >&2
     exit 1
   fi
-
-  GREPTILE_CHECK=$(gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs" \
-    --jq '.check_runs[] | select(.name | test("greptile"; "i"))' 2>/dev/null)
-  
-  if [ -z "$GREPTILE_CHECK" ]; then
-    echo "Waiting for Greptile check to appear..."
-    sleep "$POLL_INTERVAL_SECONDS"
-    continue
+  # A review that starts on push shows up within about 15 seconds, so give it 30 before asking for one.
+  if [ "$STATE" = "none" ] && [ "$ASKED" = "no" ] && [ "$ATTEMPTS" -gt 3 ]; then
+    gh pr comment <PR_NUMBER> --body "@greptile review" && ASKED=yes
   fi
-  
-  STATUS=$(echo "$GREPTILE_CHECK" | jq -r '.status // "completed"')
-  CONCLUSION=$(echo "$GREPTILE_CHECK" | jq -r '.conclusion // "pending"')
-  
-  if [ "$STATUS" = "completed" ]; then
-    if [ "$CONCLUSION" = "success" ]; then
-      echo "Greptile check passed!"
-    else
-      echo "Greptile check completed with: $CONCLUSION"
-    fi
-    break
-  fi
-  
-  echo "Waiting for Greptile... (status: $STATUS)"
-  sleep "$POLL_INTERVAL_SECONDS"
+  sleep 10
 done
+echo "Greptile has reviewed $HEAD_SHA"
 ```
 
 If polling times out, stop the greploop workflow and report the timeout. Do not continue with stale or missing review results.
@@ -296,7 +278,18 @@ Also fetch all unresolved inline comments:
 
 **GitHub:**
 ```bash
-gh api --paginate "repos/{owner}/{repo}/pulls/<PR_NUMBER>/comments?per_page=100"
+gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -F number=<PR_NUMBER> -f query='
+query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved path line comments(first: 1) { nodes { author { __typename login } body } } }
+      }
+    }
+  }
+}' --jq '.data.repository.pullRequest.reviewThreads.nodes[]
+  | select((.isResolved | not) and (.comments.nodes[0].author | .__typename == "Bot" and (.login | startswith("greptile"))))'
 ```
 
 Also carry forward actionable items from the latest Greptile general PR comment, especially the "Prompt to fix all with AI" section, even if the inline comment endpoint returns zero unresolved comments.
@@ -323,6 +316,31 @@ Stop the loop if **any** of these are true:
 - Confidence score is **5/5** AND there are **zero unresolved comments**
 - Max iterations reached (report current state)
 
+**GitHub** — before stopping on a clean review, wait for Greptile's security and TREX checks. They can finish after the review and still post comments:
+
+```bash
+HEAD_SHA=$(gh pr view <PR_NUMBER> --json headRefOid -q .headRefOid)
+
+unfinished_checks() {
+  for NAME in Security TREX; do
+    gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs?check_name=Greptile%20$NAME" \
+      --jq '.check_runs[] | select(.status != "completed") | .name' || return 1
+  done
+}
+
+ATTEMPTS=0
+until RUNNING=$(unfinished_checks) && [ -z "$RUNNING" ]; do
+  ATTEMPTS=$((ATTEMPTS + 1))
+  if [ "$ATTEMPTS" -gt 27 ]; then
+    echo "Couldn't confirm Security and TREX finished after about 9 minutes: ${RUNNING:-no answer from GitHub}"
+    break
+  fi
+  sleep 20
+done
+```
+
+Then repeat step B, and keep going if there are new unresolved comments. If you couldn't confirm that both finished, say so in the report instead of calling the PR clean.
+
 #### D. Fix actionable comments
 
 For each unresolved Greptile comment:
@@ -336,29 +354,7 @@ For each unresolved Greptile comment:
 
 **Skip this step with `--no-commit`/`--fix-only`.** The fix only exists in the working tree at this point -- resolving a remote thread now would mark it resolved before the fix is actually pushed. A normal (non-fix-only) run resolves the threads here, as before.
 
-**GitHub** — fetch unresolved review threads and resolve all that have been addressed (see [GraphQL reference](references/graphql-queries.md)):
-
-```bash
-gh api graphql -f query='
-query($cursor: String) {
-  repository(owner: "OWNER", name: "REPO") {
-    pullRequest(number: PR_NUMBER) {
-      reviewThreads(first: 100, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          id
-          isResolved
-          comments(first: 1) {
-            nodes { body path author { login } }
-          }
-        }
-      }
-    }
-  }
-}'
-```
-
-Resolve addressed threads:
+**GitHub** — resolve each thread you addressed, using its `id` from step B (see [GraphQL reference](references/graphql-queries.md)):
 
 ```bash
 gh api graphql -f query='
@@ -388,9 +384,11 @@ Repeat for each unresolved discussion ID. (GitLab has no batch resolution — lo
 
 **Skip this step entirely with `--no-commit`/`--fix-only`.** Report the fixes that were made (step 3) and stop -- do not stage, commit, push, re-shelve, or return to step A. The working tree is left modified for the caller's own commit/push workflow.
 
+Stage only the files you edited in this round. Never use `git add -A`, which also commits the user's other changes.
+
 **GitHub/GitLab:**
 ```bash
-git add -A
+git add -- <files you edited>
 git commit -m "address greptile review feedback (greploop iteration N)"
 git push
 ```
@@ -437,7 +435,7 @@ Greploop complete.
 If not fully resolved:
 
 ```
-Greploop stopped after 5 iterations.
+Greploop stopped after 3 iterations.
   Platform:      GitLab
   Confidence:    4/5
   Resolved:      12 comments
