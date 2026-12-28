@@ -119,25 +119,21 @@ review_state() {
   echo "$STATE"
 }
 
-# A review that starts on push shows up within about 15 seconds.
-for _ in 1 2 3 4 5 6; do
-  STATE=$(review_state)
-  [ "$STATE" = "running" ] || [ "$STATE" = "finished" ] && break
-  sleep 5
-done
-if [ "$STATE" = "none" ]; then
-  gh pr comment <PR_NUMBER> --body "@greptile review"
-fi
-
+ASKED=no
 ATTEMPTS=0
-while [ "$STATE" != "finished" ]; do
+while :; do
+  STATE=$(review_state)
+  [ "$STATE" = "finished" ] && break
   ATTEMPTS=$((ATTEMPTS + 1))
   if [ "$ATTEMPTS" -gt 50 ]; then
     echo "Timed out waiting for Greptile after about 9 minutes." >&2
     exit 1
   fi
+  # A review that starts on push shows up within about 15 seconds, so give it 30 before asking for one.
+  if [ "$STATE" = "none" ] && [ "$ASKED" = "no" ] && [ "$ATTEMPTS" -gt 3 ]; then
+    gh pr comment <PR_NUMBER> --body "@greptile review" && ASKED=yes
+  fi
   sleep 10
-  STATE=$(review_state)
 done
 echo "Greptile has reviewed $HEAD_SHA"
 ```
