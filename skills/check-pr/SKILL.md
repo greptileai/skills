@@ -75,7 +75,7 @@ Key field differences between platforms:
 **GitHub:**
 ```bash
 gh pr view <PR_NUMBER> --json title,body,state,reviews,comments,headRefName,statusCheckRollup
-gh api repos/{owner}/{repo}/pulls/<PR_NUMBER>/comments
+gh api --paginate "repos/{owner}/{repo}/pulls/<PR_NUMBER>/comments?per_page=100"
 gh api --paginate "repos/{owner}/{repo}/issues/<PR_NUMBER>/comments?per_page=100"
 ```
 

@@ -70,7 +70,7 @@ gh pr view <PR_NUMBER> --json title,body,state,reviews,comments,headRefName,stat
 ## Fetch inline review comments (REST)
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/<PR_NUMBER>/comments
+gh api --paginate "repos/{owner}/{repo}/pulls/<PR_NUMBER>/comments?per_page=100"
 ```
 
 ## Fetch general PR comments edited in place (REST)
