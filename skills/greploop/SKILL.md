@@ -76,7 +76,7 @@ Key field differences:
 
 ### 2. Loop
 
-Repeat the following cycle. **Max 3 iterations** unless the user asks for more, because each one uses a Greptile review.
+Repeat the following cycle. **Max 3 iterations**, because each one uses a Greptile review. Go on to a 4th and 5th only while Greptile's new comments are real bugs, not nitpicks, or if the user asks for more. An iteration is one push of fixes, so the review you start from doesn't count.
 
 With `--no-commit`/`--fix-only`, run the cycle exactly once: skip the push/re-shelve substep in **A**, skip **E** (resolving remote threads -- the fix isn't published yet), and skip **F** entirely instead of looping back to it.
 
@@ -101,44 +101,13 @@ Wait for checks to start after push/shelve:
 sleep 5
 ```
 
-**GitHub** — wait for Greptile to review this commit, and ask for a review only if none starts on its own. Reviews usually take 3 to 5 minutes, so run this in the background or with a 10-minute timeout:
+**GitHub** — wait for Greptile to review this commit. The script asks for a review only if none starts on its own, and works when the repo has turned Greptile's check off. Reviews usually take 3 to 5 minutes, so run it in the background or with a 10-minute timeout. Run it as it is, and never post a review request yourself: every request restarts the review, and the script makes sure there is only one per commit.
 
 ```bash
-HEAD_SHA=$(gh pr view <PR_NUMBER> --json headRefOid -q .headRefOid)
-
-review_state() {
-  # Greptile's security and TREX checks are separate and can finish later, so match the review check by name.
-  STATE=$(gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs?check_name=Greptile%20Review" --jq \
-    '[.check_runs[].status] | if length == 0 then "none" elif all(. == "completed") then "finished" else "running" end') || STATE=unknown
-  # Some repos turn that check off. There, the review is finished once Greptile's summary names this commit.
-  if [ "$STATE" = "none" ] && gh api --paginate "repos/{owner}/{repo}/issues/<PR_NUMBER>/comments?per_page=100" \
-    --jq '.[] | select(.user.type == "Bot" and (.user.login | startswith("greptile"))) | .body' | grep -q "/commit/$HEAD_SHA"; then
-    sleep 15 # inline comments land just after the summary
-    STATE=finished
-  fi
-  echo "$STATE"
-}
-
-ASKED=no
-ATTEMPTS=0
-while :; do
-  STATE=$(review_state)
-  [ "$STATE" = "finished" ] && break
-  ATTEMPTS=$((ATTEMPTS + 1))
-  if [ "$ATTEMPTS" -gt 50 ]; then
-    echo "Timed out waiting for Greptile after about 9 minutes." >&2
-    exit 1
-  fi
-  # A review that starts on push shows up within about 15 seconds, so give it 30 before asking for one.
-  if [ "$STATE" = "none" ] && [ "$ASKED" = "no" ] && [ "$ATTEMPTS" -gt 3 ]; then
-    gh pr comment <PR_NUMBER> --body "@greptile review" && ASKED=yes
-  fi
-  sleep 10
-done
-echo "Greptile has reviewed $HEAD_SHA"
+bash <SKILL_DIR>/scripts/wait-for-review.sh <PR_NUMBER>
 ```
 
-If polling times out, stop the greploop workflow and report the timeout. Do not continue with stale or missing review results.
+`<SKILL_DIR>` is the folder this file is in. The script's last line starts with `DONE`, `RUN AGAIN` or `STOP`, so do what it says. If your own shell cut the script off before that line, Greptile has not timed out: run it again. On `STOP`, end the greploop workflow and report why. Do not continue with stale or missing review results.
 
 **GitLab** — check if Greptile is already running before posting a trigger comment:
 
@@ -147,7 +116,7 @@ PIPELINES=$(glab api "projects/:fullpath/merge_requests/<MR_IID>/pipelines")
 GREPTILE_RUNNING=$(echo "$PIPELINES" | jq '[.[] | select(.status == "running" or .status == "pending")] | length')
 ```
 
-If no pipeline is running, post a trigger comment:
+If no pipeline is running, post a trigger comment. Do this once per commit and never inside a loop, because every request restarts the review:
 
 ```bash
 if [ "$GREPTILE_RUNNING" = "0" ]; then
@@ -219,10 +188,11 @@ gh pr view <PR_NUMBER> --json body -q '.body'
 
 **2. General PR comments (issue comments):**
 ```bash
-gh api --paginate "repos/{owner}/{repo}/issues/<PR_NUMBER>/comments?per_page=100"
+gh api --paginate "repos/{owner}/{repo}/issues/<PR_NUMBER>/comments?per_page=100" \
+  --jq '.[] | select(.user.type == "Bot" and (.user.login | startswith("greptile"))) | {id, updated_at, body}'
 ```
 
-Filter for Greptile-authored comments and use the body from the most recently updated comment (`updated_at`), not the most recently created comment. Greptile may edit the same general PR comment on each review cycle; parse the current body, including the "Prompt to fix all with AI" section, before deciding there are no remaining issues.
+This keeps only comments from the Greptile app, because anyone can make an account with a similar name. Use the body from the most recently updated comment (`updated_at`), not the most recently created comment. Greptile may edit the same general PR comment on each review cycle; parse the current body, including the "Prompt to fix all with AI" section, before deciding there are no remaining issues.
 
 **3. PR reviews:**
 ```bash
@@ -278,18 +248,7 @@ Also fetch all unresolved inline comments:
 
 **GitHub:**
 ```bash
-gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -F number=<PR_NUMBER> -f query='
-query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100, after: $endCursor) {
-        pageInfo { hasNextPage endCursor }
-        nodes { id isResolved path line comments(first: 1) { nodes { author { __typename login } body } } }
-      }
-    }
-  }
-}' --jq '.data.repository.pullRequest.reviewThreads.nodes[]
-  | select((.isResolved | not) and (.comments.nodes[0].author | .__typename == "Bot" and (.login | startswith("greptile"))))'
+bash <SKILL_DIR>/scripts/open-comments.sh <PR_NUMBER>
 ```
 
 Also carry forward actionable items from the latest Greptile general PR comment, especially the "Prompt to fix all with AI" section, even if the inline comment endpoint returns zero unresolved comments.
@@ -314,32 +273,15 @@ Filter to comments from the Greptile bot user that have not been marked as resol
 Stop the loop if **any** of these are true:
 
 - Confidence score is **5/5** AND there are **zero unresolved comments**
-- Max iterations reached (report current state)
+- Max iterations reached, and Greptile has reviewed the last push (report current state)
 
-**GitHub** — before stopping on a clean review, wait for Greptile's security and TREX checks. They can finish after the review and still post comments:
+**GitHub** — before stopping for any reason, wait for Greptile's security and TREX checks. They can finish after the review and still add comments. This prints the comments that are open once both are done:
 
 ```bash
-HEAD_SHA=$(gh pr view <PR_NUMBER> --json headRefOid -q .headRefOid)
-
-unfinished_checks() {
-  for NAME in Security TREX; do
-    gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs?check_name=Greptile%20$NAME" \
-      --jq '.check_runs[] | select(.status != "completed") | .name' || return 1
-  done
-}
-
-ATTEMPTS=0
-until RUNNING=$(unfinished_checks) && [ -z "$RUNNING" ]; do
-  ATTEMPTS=$((ATTEMPTS + 1))
-  if [ "$ATTEMPTS" -gt 27 ]; then
-    echo "Couldn't confirm Security and TREX finished after about 9 minutes: ${RUNNING:-no answer from GitHub}"
-    break
-  fi
-  sleep 20
-done
+bash <SKILL_DIR>/scripts/wait-for-checks.sh <PR_NUMBER>
 ```
 
-Then repeat step B, and keep going if there are new unresolved comments. If you couldn't confirm that both finished, say so in the report instead of calling the PR clean.
+Keep going if there are new comments, even if both checks look fine: a TREX check that found a bug doesn't fail. If the script couldn't confirm that both finished, say so in the report instead of calling the PR clean.
 
 #### D. Fix actionable comments
 
@@ -348,7 +290,7 @@ For each unresolved Greptile comment:
 1. Read the file and understand the comment in context.
 2. Determine if it's actionable (code change needed) or informational.
 3. If actionable, make the fix.
-4. If informational or a false positive, note it but still resolve the thread.
+4. If informational or a false positive, leave the code alone, reply on the thread with the reason, and resolve it. Greptile counts it against the score until you do.
 
 #### E. Resolve threads
 
