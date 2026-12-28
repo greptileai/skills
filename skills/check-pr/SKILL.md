@@ -95,15 +95,11 @@ For GitLab, paginate discussions if needed (add `?per_page=100&page=N`).
 # Get changelist description, files, and status
 p4 describe -s <CL_NUMBER>
 
-# Get shelved files (for in-review CLs)
-p4 describe -S <CL_NUMBER>
-
-# Get the diff of the shelved changelist
-p4 diff2 //...@=<CL_NUMBER> //...@=<CL_NUMBER>
-
-# List review comments (if using p4 review workflow)
-p4 review -c <CL_NUMBER>
+# Get shelved files with their diffs, including the content of new files (for in-review CLs)
+p4 describe -S -a -du <CL_NUMBER>
 ```
+
+`p4 describe` does not include review comments. Read them in the team's review tool (Swarm, etc.) or ask the user for them.
 
 Key Perforce CL fields:
 - `Change`: changelist number
@@ -145,7 +141,7 @@ Once all checks are complete, evaluate these areas:
 - Inline code review comments that need addressing
 - Look for bot review comments (e.g. from `greptile-apps[bot]` on GitHub, or the Greptile bot user on GitLab, linters, etc.)
 - Human reviewer comments
-- **Perforce:** review comments from `p4 review` or external review tools
+- **Perforce:** review comments from the team's review tool (Swarm, etc.)
 
 #### D. General Comments
 
@@ -201,12 +197,7 @@ p4 shelve -f -c <CL_NUMBER>
 
 After addressing comments, resolve the corresponding review threads.
 
-**Perforce** — Perforce does not have a native "resolve thread" concept. Instead, mark comments as addressed by updating the CL description or by responding in the review tool being used (Swarm, etc.). If using `p4 review`:
-
-```bash
-# Mark files as reviewed after addressing feedback
-p4 review -c <CL_NUMBER>
-```
+**Perforce** — Perforce does not have a native "resolve thread" concept. Instead, mark comments as addressed by updating the CL description or by responding in the review tool being used (Swarm, etc.).
 
 **GitHub** — fetch unresolved thread IDs (paginate if needed — see [the GraphQL reference](references/graphql-queries.md)):
 
