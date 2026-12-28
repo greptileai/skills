@@ -26,20 +26,23 @@ Paginate with `&page=2`, `&page=3`, etc. until the response array length is less
 
 Each discussion object:
 - `id` — discussion ID (used for resolution)
-- `resolved` — `true` or `false`
 - `notes` — array of note objects
+
+A discussion has no `resolved` field of its own. It is unresolved when any of its resolvable notes is unresolved.
 
 Each note object:
 - `type` — `"DiffNote"` for inline diff comments, `null` for general comments
 - `author.username` — author's username
 - `body` — comment text
+- `resolvable` — `true` if the note can be resolved
+- `resolved` — `true` or `false`
 - `position.new_path` — file path (for `DiffNote` type)
 
 ## Filter for unresolved inline diff comments
 
 ```bash
 glab api "projects/:fullpath/merge_requests/<MR_IID>/discussions?per_page=100" | \
-  jq '[.[] | select(.resolved == false and (.notes[0].type == "DiffNote"))]'
+  jq '[.[] | select(.notes[0].type == "DiffNote" and any(.notes[]; .resolvable and (.resolved | not)))]'
 ```
 
 ## Resolve a single discussion

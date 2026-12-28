@@ -251,7 +251,7 @@ Batch multiple resolutions into a single mutation using aliases (`t1`, `t2`, etc
 glab api "projects/:fullpath/merge_requests/<MR_IID>/discussions?per_page=100"
 ```
 
-Filter for discussions where `"resolved": false`. Collect each discussion's `id`.
+GitLab reports `resolved` on each note, not on the discussion. Filter for discussions with at least one note where `resolvable` is `true` and `resolved` is `false`, and collect each discussion's `id`.
 
 Resolve each discussion individually (GitLab has no batch resolution):
 
