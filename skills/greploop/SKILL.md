@@ -109,10 +109,10 @@ HEAD_SHA=$(gh pr view <PR_NUMBER> --json headRefOid -q .headRefOid)
 review_state() {
   # Greptile's security and TREX checks are separate and can finish later, so match the review check by name.
   STATE=$(gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs?check_name=Greptile%20Review" --jq \
-    '[.check_runs[].status] | if length == 0 then "none" elif all(. == "completed") then "finished" else "running" end')
+    '[.check_runs[].status] | if length == 0 then "none" elif all(. == "completed") then "finished" else "running" end') || STATE=unknown
   # Some repos turn that check off. There, the review is finished once Greptile's summary names this commit.
   if [ "$STATE" = "none" ] && gh api --paginate "repos/{owner}/{repo}/issues/<PR_NUMBER>/comments?per_page=100" \
-    --jq '.[] | select(.user.login | startswith("greptile")) | .body' | grep -q "/commit/$HEAD_SHA"; then
+    --jq '.[] | select(.user.type == "Bot" and (.user.login | startswith("greptile"))) | .body' | grep -q "/commit/$HEAD_SHA"; then
     sleep 15 # inline comments land just after the summary
     STATE=finished
   fi
@@ -122,7 +122,7 @@ review_state() {
 # A review that starts on push shows up within about 15 seconds.
 for _ in 1 2 3 4 5 6; do
   STATE=$(review_state)
-  [ -n "$STATE" ] && [ "$STATE" != "none" ] && break
+  [ "$STATE" = "running" ] || [ "$STATE" = "finished" ] && break
   sleep 5
 done
 if [ "$STATE" = "none" ]; then
@@ -288,12 +288,12 @@ query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved path line comments(first: 1) { nodes { author { login } body } } }
+        nodes { id isResolved path line comments(first: 1) { nodes { author { __typename login } body } } }
       }
     }
   }
 }' --jq '.data.repository.pullRequest.reviewThreads.nodes[]
-  | select((.isResolved | not) and (.comments.nodes[0].author.login | startswith("greptile")))'
+  | select((.isResolved | not) and (.comments.nodes[0].author | .__typename == "Bot" and (.login | startswith("greptile"))))'
 ```
 
 Also carry forward actionable items from the latest Greptile general PR comment, especially the "Prompt to fix all with AI" section, even if the inline comment endpoint returns zero unresolved comments.
@@ -323,21 +323,27 @@ Stop the loop if **any** of these are true:
 **GitHub** — before stopping on a clean review, wait for Greptile's security and TREX checks. They can finish after the review and still post comments:
 
 ```bash
+HEAD_SHA=$(gh pr view <PR_NUMBER> --json headRefOid -q .headRefOid)
+
+unfinished_checks() {
+  for NAME in Security TREX; do
+    gh api "repos/{owner}/{repo}/commits/$HEAD_SHA/check-runs?check_name=Greptile%20$NAME" \
+      --jq '.check_runs[] | select(.status != "completed") | .name' || return 1
+  done
+}
+
 ATTEMPTS=0
-while :; do
-  RUNNING=$(gh pr checks <PR_NUMBER> --json name,bucket --jq \
-    '[.[] | select((.name == "Greptile Security" or .name == "Greptile TREX") and .bucket == "pending") | .name] | unique | join(", ")')
-  [ -z "$RUNNING" ] && break
+until RUNNING=$(unfinished_checks) && [ -z "$RUNNING" ]; do
   ATTEMPTS=$((ATTEMPTS + 1))
   if [ "$ATTEMPTS" -gt 27 ]; then
-    echo "Still running after about 9 minutes: $RUNNING"
+    echo "Couldn't confirm Security and TREX finished after about 9 minutes: ${RUNNING:-no answer from GitHub}"
     break
   fi
   sleep 20
 done
 ```
 
-Then repeat step B, and keep going if there are new unresolved comments. If a check was still running, say so in the report instead of calling the PR clean.
+Then repeat step B, and keep going if there are new unresolved comments. If you couldn't confirm that both finished, say so in the report instead of calling the PR clean.
 
 #### D. Fix actionable comments
 
